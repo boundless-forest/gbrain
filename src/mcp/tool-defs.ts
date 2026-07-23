@@ -23,7 +23,7 @@ export interface McpToolDef {
  * v0.32 PR review). Centralizing here closes the bug class at the
  * architecture level instead of patching one site at a time.
  *
- * Key ordering (type, description, enum, default, items) is intentional —
+ * Key ordering (type, description, enum, default, minimum, items) is intentional —
  * matches the pre-v0.34 inline mappers so JSON.stringify output stays
  * byte-stable for the byte-equality regression test.
  */
@@ -33,6 +33,7 @@ export function paramDefToSchema(p: ParamDef): Record<string, unknown> {
     ...(p.description ? { description: p.description } : {}),
     ...(p.enum ? { enum: p.enum } : {}),
     ...(p.default !== undefined ? { default: p.default } : {}),
+    ...(p.minimum !== undefined ? { minimum: p.minimum } : {}),
     ...(p.items ? { items: paramDefToSchema(p.items) } : {}),
   };
 }
