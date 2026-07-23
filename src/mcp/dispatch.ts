@@ -178,8 +178,11 @@ export function validateParams(op: Operation, params: Record<string, unknown>): 
       const expected = def.type;
       if (expected === 'string' && typeof val !== 'string') return `Parameter "${key}" must be a string`;
       if (expected === 'number' && typeof val !== 'number') return `Parameter "${key}" must be a number`;
+      if (expected === 'integer' && (typeof val !== 'number' || !Number.isSafeInteger(val))) {
+        return `Parameter "${key}" must be a safe integer`;
+      }
       if (
-        expected === 'number'
+        (expected === 'number' || expected === 'integer')
         && def.minimum !== undefined
         && (!Number.isFinite(val as number) || (val as number) < def.minimum)
       ) {

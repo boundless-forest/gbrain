@@ -247,7 +247,7 @@ export function validateFilename(name: string): void {
 }
 
 export interface ParamDef {
-  type: 'string' | 'number' | 'boolean' | 'object' | 'array';
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array';
   required?: boolean;
   description?: string;
   default?: unknown;
@@ -1394,7 +1394,7 @@ const list_pages: Operation = {
     type: { type: 'string', description: 'Filter by page type' },
     tag: { type: 'string', description: 'Filter by tag' },
     limit: { type: 'number', description: 'Max results (default 50)' },
-    offset: { type: 'number', minimum: 0, description: 'Skip first N results (default 0; for pagination and overflow probing).' },
+    offset: { type: 'integer', minimum: 0, description: 'Skip first N results (default 0; for pagination and overflow probing).' },
     // v0.29 — surface filter that already exists on PageFilters.
     updated_after: {
       type: 'string',
@@ -1416,9 +1416,9 @@ const list_pages: Operation = {
     const rawOffset = p.offset;
     if (
       rawOffset !== undefined
-      && (typeof rawOffset !== 'number' || !Number.isFinite(rawOffset) || rawOffset < 0)
+      && (typeof rawOffset !== 'number' || !Number.isSafeInteger(rawOffset) || rawOffset < 0)
     ) {
-      throw new OperationError('invalid_params', 'offset must be a nonnegative number');
+      throw new OperationError('invalid_params', 'offset must be a nonnegative safe integer');
     }
     // Whitelist the sort enum at the handler before passing to the engine.
     // Engines also whitelist via PAGE_SORT_SQL but defending here keeps

@@ -26,7 +26,7 @@ import type { ParamDef } from '../src/core/operations.ts';
 // `default` and numeric `minimum` are included to match paramDefToSchema;
 // constraints declared by an operation must survive on the MCP wire.
 type ParamDefLike = {
-  type: 'string' | 'number' | 'boolean' | 'object' | 'array';
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array';
   description?: string;
   enum?: string[];
   default?: unknown;

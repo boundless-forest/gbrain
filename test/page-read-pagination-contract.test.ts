@@ -4,7 +4,7 @@ import {
   operations,
   type OperationContext,
 } from '../src/core/operations.ts';
-import { dispatchToolCall } from '../src/mcp/dispatch.ts';
+import { dispatchToolCall, validateParams } from '../src/mcp/dispatch.ts';
 import { buildToolDefs } from '../src/mcp/tool-defs.ts';
 import { resetPgliteState } from './helpers/reset-pglite.ts';
 
@@ -134,14 +134,73 @@ describe('get_page per-call source isolation', () => {
 });
 
 describe('list_pages overflow probing', () => {
-  test('declares a nonnegative offset consistently in operation and MCP schemas', () => {
-    expect(listPages.params.offset).toMatchObject({ type: 'number', minimum: 0 });
+  test('declares a nonnegative integer offset consistently in operation and MCP schemas', () => {
+    expect(listPages.params.offset).toMatchObject({ type: 'integer', minimum: 0 });
     const schema = buildToolDefs([listPages])[0]!.inputSchema.properties as Record<string, unknown>;
-    expect(schema.offset).toMatchObject({ type: 'number', minimum: 0 });
+    expect(schema.offset).toMatchObject({ type: 'integer', minimum: 0 });
   });
 
-  test('dispatch rejects a negative offset as invalid_params', async () => {
-    const result = await dispatchToolCall(engine, 'list_pages', { offset: -1 }, {
+  test('leaves ordinary numeric parameter schemas and dispatch validation unchanged', () => {
+    const query = operations.find((op) => op.name === 'query')!;
+    const schema = buildToolDefs([query])[0]!.inputSchema.properties as Record<string, unknown>;
+
+    expect(query.params.limit).toMatchObject({ type: 'number' });
+    expect(schema.limit).toMatchObject({ type: 'number' });
+    expect(validateParams(query, { query: 'test', limit: 0.5 })).toBeNull();
+  });
+
+  test('direct handler accepts zero and a valid positive integer offset', async () => {
+    const ctx = remoteContext(['hot-memory']);
+    const fromZero = await listPages.handler(ctx, { sort: 'slug', offset: 0 }) as Array<{ slug: string }>;
+    const fromOne = await listPages.handler(ctx, { sort: 'slug', offset: 1 }) as Array<{ slug: string }>;
+
+    expect(fromZero.map((row) => row.slug)).toEqual(['memory/shared']);
+    expect(fromOne).toEqual([]);
+  });
+
+  test.each([
+    ['string', '1'],
+    ['negative', -1],
+    ['fraction', 0.5],
+    ['NaN', Number.NaN],
+    ['infinity', Number.POSITIVE_INFINITY],
+    ['above MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER + 1],
+  ])('direct handler rejects %s offset as invalid_params before the engine', async (_label, offset) => {
+    const engineMustNotRun = new Proxy({} as PGLiteEngine, {
+      get() {
+        throw new Error('engine must not be reached');
+      },
+    });
+    const request = listPages.handler(context({ engine: engineMustNotRun }), { offset });
+
+    await expect(request).rejects.toMatchObject({ code: 'invalid_params' });
+  });
+
+  test.each([0, 1])('dispatch accepts safe integer offset %p', async (offset) => {
+    const result = await dispatchToolCall(engine, 'list_pages', { sort: 'slug', offset }, {
+      remote: true,
+      sourceId: 'hot-memory',
+      auth: remoteContext(['hot-memory']).auth,
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0]!.text)).toBeArray();
+  });
+
+  test.each([
+    ['string', '1'],
+    ['negative', -1],
+    ['fraction', 0.5],
+    ['NaN', Number.NaN],
+    ['infinity', Number.POSITIVE_INFINITY],
+    ['above MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER + 1],
+  ])('dispatch rejects %s offset as invalid_params before the engine', async (_label, offset) => {
+    const engineMustNotRun = new Proxy({} as PGLiteEngine, {
+      get() {
+        throw new Error('engine must not be reached');
+      },
+    });
+    const result = await dispatchToolCall(engineMustNotRun, 'list_pages', { offset }, {
       remote: true,
       sourceId: 'hot-memory',
       auth: remoteContext(['hot-memory']).auth,
