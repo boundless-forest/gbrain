@@ -265,3 +265,112 @@ describe('v0.34.1 source-isolation regression (#861)', () => {
     }
   });
 });
+
+describe('list_pages per-call source isolation', () => {
+  const listPagesOp = async () => {
+    const { operations } = await import('../../src/core/operations.ts');
+    const op = operations.find(o => o.name === 'list_pages');
+    expect(op).toBeDefined();
+    return op!;
+  };
+
+  const baseCtx = (remote: boolean) => ({
+    engine,
+    config: { engine: 'pglite' as const },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    dryRun: false,
+    remote,
+  });
+
+  const titles = (rows: unknown) =>
+    new Set((rows as Array<{ title: string }>).map(row => row.title));
+
+  test('declares source_id with the same grant-aware contract as query', async () => {
+    const op = await listPagesOp();
+    const { operations } = await import('../../src/core/operations.ts');
+    const queryOp = operations.find(o => o.name === 'query');
+    expect(queryOp).toBeDefined();
+    expect(op.params.source_id).toEqual(queryOp!.params.source_id);
+  });
+
+  test.each([
+    ['default', ['Alice Source-A']],
+    ['src-b', ['Alice Source-B', 'Bob Source-B Only']],
+  ])('federated remote caller can narrow to granted source %s', async (sourceId, expectedTitles) => {
+    const op = await listPagesOp();
+    const result = await op.handler({
+      ...baseCtx(true),
+      sourceId: 'default',
+      auth: { allowedSources: ['default', 'src-b'] },
+    } as any, { source_id: sourceId, limit: 100 });
+    expect(titles(result)).toEqual(new Set(expectedTitles));
+  });
+
+  test('federated remote caller cannot request an ungranted source', async () => {
+    const op = await listPagesOp();
+    const request = op.handler({
+      ...baseCtx(true),
+      sourceId: 'default',
+      auth: { allowedSources: ['default', 'src-b'] },
+    } as any, { source_id: 'src-c', limit: 100 });
+    await expect(request).rejects.toMatchObject({ code: 'permission_denied' });
+  });
+
+  test.each([
+    ['omitted source_id', undefined],
+    ['source_id=__all__', '__all__'],
+  ])('%s remains bounded to a federated remote grant', async (_label, sourceId) => {
+    const op = await listPagesOp();
+    const result = await op.handler({
+      ...baseCtx(true),
+      sourceId: 'default',
+      auth: { allowedSources: ['default', 'src-b'] },
+    } as any, { source_id: sourceId, limit: 100 });
+    expect(titles(result)).toEqual(new Set([
+      'Alice Source-A',
+      'Alice Source-B',
+      'Bob Source-B Only',
+    ]));
+  });
+
+  test('omitted source_id preserves scalar default scope for remote callers', async () => {
+    const op = await listPagesOp();
+    const result = await op.handler({
+      ...baseCtx(true),
+      sourceId: 'default',
+    } as any, { limit: 100 });
+    expect(titles(result)).toEqual(new Set(['Alice Source-A']));
+  });
+
+  test('trusted local callers preserve scalar, explicit, and __all__ behavior', async () => {
+    const op = await listPagesOp();
+    const ctx = { ...baseCtx(false), sourceId: 'default' } as any;
+    const scoped = await op.handler(ctx, { limit: 100 });
+    const explicit = await op.handler(ctx, { source_id: 'src-b', limit: 100 });
+    const all = await op.handler(ctx, { source_id: '__all__', limit: 100 });
+
+    expect(titles(scoped)).toEqual(new Set(['Alice Source-A']));
+    expect(titles(explicit)).toEqual(new Set(['Alice Source-B', 'Bob Source-B Only']));
+    expect(titles(all)).toEqual(new Set([
+      'Alice Source-A',
+      'Alice Source-B',
+      'Bob Source-B Only',
+    ]));
+  });
+
+  test('returned page metadata does not leak page bodies', async () => {
+    const op = await listPagesOp();
+    const result = await op.handler({
+      ...baseCtx(true),
+      sourceId: 'default',
+      auth: { allowedSources: ['default', 'src-b'] },
+    } as any, { limit: 100 });
+
+    for (const row of result as Array<Record<string, unknown>>) {
+      expect(Object.keys(row).sort()).toEqual(['slug', 'title', 'type', 'updated_at']);
+      expect(row).not.toHaveProperty('compiled_truth');
+      expect(row).not.toHaveProperty('timeline');
+      expect(row).not.toHaveProperty('frontmatter');
+    }
+  });
+});
