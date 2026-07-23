@@ -23,15 +23,14 @@ import type { ParamDef } from '../src/core/operations.ts';
 // v.items.type } }` (legacy buildToolDefs) silently dropped nested items
 // — explicit fixture assertions below catch the drift class.
 //
-// `default` is included to match paramDefToSchema; no current op uses
-// `default:` at the ParamDef level so the round-trip is unchanged for
-// every existing operation, but new ops that add a default get it on the
-// wire automatically.
+// `default` and numeric `minimum` are included to match paramDefToSchema;
+// constraints declared by an operation must survive on the MCP wire.
 type ParamDefLike = {
-  type: 'string' | 'number' | 'boolean' | 'object' | 'array';
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array';
   description?: string;
   enum?: string[];
   default?: unknown;
+  minimum?: number;
   items?: ParamDefLike;
 };
 function referenceParamDefToSchema(p: ParamDefLike): Record<string, unknown> {
@@ -40,6 +39,7 @@ function referenceParamDefToSchema(p: ParamDefLike): Record<string, unknown> {
     ...(p.description ? { description: p.description } : {}),
     ...(p.enum ? { enum: p.enum } : {}),
     ...(p.default !== undefined ? { default: p.default } : {}),
+    ...(p.minimum !== undefined ? { minimum: p.minimum } : {}),
     ...(p.items ? { items: referenceParamDefToSchema(p.items) } : {}),
   };
 }

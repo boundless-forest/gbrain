@@ -781,12 +781,16 @@ export function parseOpArgs(op: Operation, args: string[]): Record<string, unkno
         params[key] = true;
       } else if (i + 1 < args.length) {
         params[key] = args[++i];
-        if (paramDef?.type === 'number') params[key] = Number(params[key]);
+        if (paramDef?.type === 'number' || paramDef?.type === 'integer') {
+          params[key] = Number(params[key]);
+        }
       }
     } else if (posIdx < positional.length) {
       const key = positional[posIdx++];
       const paramDef = op.params[key];
-      params[key] = paramDef?.type === 'number' ? Number(arg) : arg;
+      params[key] = paramDef?.type === 'number' || paramDef?.type === 'integer'
+        ? Number(arg)
+        : arg;
     }
   }
 
