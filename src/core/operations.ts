@@ -1399,6 +1399,11 @@ const list_pages: Operation = {
       enum: [...LIST_PAGES_SORT_VALUES],
       description: 'Sort order. Default updated_desc (matches pre-v0.29). Options: updated_desc, updated_asc, created_desc, slug.',
     },
+    source_id: {
+      type: 'string',
+      description:
+        "v0.34: scope search to a single source. Defaults to OperationContext.sourceId (set from CLI --source / GBRAIN_SOURCE / .gbrain-source dotfile). Pass '__all__' to span every source for trusted local callers; for remote callers '__all__' spans only your granted sources.",
+    },
     include_deleted: { type: 'boolean', description: 'v0.26.5: include soft-deleted pages (default: false). Used by restore workflows and operator diagnostics.' },
   },
   handler: async (ctx, p) => {
@@ -1409,12 +1414,13 @@ const list_pages: Operation = {
     const sort = rawSort && (LIST_PAGES_SORT_VALUES as readonly string[]).includes(rawSort)
       ? (rawSort as ListPagesSort)
       : undefined;
-    // v0.34.1 (#861 — P0 leak seal): thread the auth'd client's source scope
-    // into the listPages filter so an OAuth client scoped to src-A cannot
-    // enumerate src-B pages. Pre-fix, ctx.sourceId / ctx.auth?.allowedSources
-    // were ignored at this op handler and the engine returned every source's
-    // pages indiscriminately.
-    const scope = sourceScopeOpts(ctx);
+    // Resolve an optional per-call source through the same grant-aware helper
+    // as query. This lets federated clients narrow their read without allowing
+    // an out-of-grant source or using __all__ to escape the grant.
+    const scope = resolveRequestedScope(
+      ctx,
+      typeof p.source_id === 'string' ? p.source_id : undefined,
+    );
     const pages = await ctx.engine.listPages({
       type: p.type as any,
       tag: p.tag as string,
